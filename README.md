@@ -85,7 +85,7 @@ Font Renamer optionally checks that a font can actually be installed by your ope
 
 Note that you must have Microsoft .NET Framework 2.0 (the necessary run-time files) installed. See the "Before You Begin" section in the help file for information on obtaining the Framework if you have not yet installed it.
 
-If you are running a different operating system, you should look at FontRename, one of several Java-based utilities by Keith Fenske
+If you are running a different operating system, you should look at FontRename, one of several Java-based utilities by Keith Fenske, available in the `/backups/` directory.
 
 
 
