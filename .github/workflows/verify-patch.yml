@@ -18,18 +18,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile test harness
+      - name: Compile test harness (x86, .NET Framework csc.exe)
         shell: cmd
         run: |
           @echo on
-          REM Use the .NET Framework C# compiler (csc.exe) already on windows-latest
-          REM Targeting .NET Framework so we can load the .NET 4.0 WinForms assembly
-          set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
+          REM FontOrg3.exe is a 32-bit-only (32BITREQUIRED) .NET 4.0 assembly, so the test
+          REM harness MUST be a 32-bit process. Use the 32-bit framework compiler and /platform:x86.
+          set CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe
           if not exist "%CSC%" (
             echo ERROR: csc.exe not found at %CSC%
             exit /b 1
           )
-          "%CSC%" /nologo /target:exe /platform:anycpu ^
+          "%CSC%" /nologo /target:exe /platform:x86 ^
             /reference:System.dll ^
             /reference:System.Windows.Forms.dll ^
             /reference:System.Drawing.dll ^
@@ -46,8 +46,6 @@ jobs:
         shell: cmd
         run: |
           @echo on
-          REM Copy .exe.config alongside the test harness isn't needed;
-          REM VerifyPatch loads FontOrg3.exe from repo root and its .config is there.
           VerifyPatch.exe FontOrg3.exe
           if errorlevel 1 (
             echo.
@@ -61,70 +59,38 @@ jobs:
           echo  ALL TESTS PASSED
           echo ========================================
 
-      - name: Compare original vs patched (assembly metadata)
-        shell: powershell
+      - name: Compare original vs patched (assembly metadata, 32-bit PowerShell)
+        shell: cmd
         run: |
-          Write-Host "=== Original ===" -ForegroundColor Cyan
-          $orig = [System.Reflection.Assembly]::LoadFrom("$PWD\FontOrg3.original.exe")
-          Write-Host "  FullName: $($orig.FullName)"
-          Write-Host "  ImageRuntimeVersion: $($orig.ImageRuntimeVersion)"
+          C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+            "$ErrorActionPreference='Stop';" ^
+            "Write-Host '=== Original ===';" ^
+            "$orig=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.original.exe\");" ^
+            "Write-Host ('  FullName: ' + $orig.FullName);" ^
+            "Write-Host ('  ImageRuntimeVersion: ' + $orig.ImageRuntimeVersion);" ^
+            "Write-Host '=== Patched ===';" ^
+            "$patched=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.exe\");" ^
+            "Write-Host ('  FullName: ' + $patched.FullName);" ^
+            "Write-Host ('  ImageRuntimeVersion: ' + $patched.ImageRuntimeVersion);" ^
+            "if ($orig.ImageRuntimeVersion -ne $patched.ImageRuntimeVersion) { Write-Host 'FAIL: runtime version mismatch'; exit 1 };" ^
+            "if ($orig.GetName().Name -ne $patched.GetName().Name) { Write-Host 'FAIL: assembly name mismatch'; exit 1 };" ^
+            "Write-Host 'PASS: assembly name and runtime version match.'"
 
-          Write-Host "`n=== Patched ===" -ForegroundColor Cyan
-          $patched = [System.Reflection.Assembly]::LoadFrom("$PWD\FontOrg3.exe")
-          Write-Host "  FullName: $($patched.FullName)"
-          Write-Host "  ImageRuntimeVersion: $($patched.ImageRuntimeVersion)"
-
-          # Verify they target the same runtime
-          if ($orig.ImageRuntimeVersion -ne $patched.ImageRuntimeVersion) {
-            Write-Host "WARNING: Runtime version mismatch!" -ForegroundColor Red
-            exit 1
-          }
-          Write-Host "`nRuntime versions match." -ForegroundColor Green
-
-      - name: Verify RunFontRenamer gates on enabled=false
-        shell: powershell
+      - name: Verify RunFontRenamer gates on enabled=false (IL inspection, 32-bit PowerShell)
+        shell: cmd
         run: |
-          # Load the patched assembly and inspect RunFontRenamer's IL
-          # to confirm the very first instruction checks the 'enabled' param
-          Add-Type -AssemblyName System.Windows.Forms
-          $asm = [System.Reflection.Assembly]::LoadFrom("$PWD\FontOrg3.exe")
-          $mainType = $asm.GetType("FontOrg3.Main")
-          $method = $mainType.GetMethod("RunFontRenamer",
-            [System.Reflection.BindingFlags]::Static -bor
-            [System.Reflection.BindingFlags]::NonPublic -bor
-            [System.Reflection.BindingFlags]::Public)
-
-          if ($null -eq $method) {
-            Write-Host "FAIL: RunFontRenamer method not found" -ForegroundColor Red
-            exit 1
-          }
-
-          $body = $method.GetMethodBody()
-          $il = $body.GetILAsByteArray()
-          Write-Host "RunFontRenamer IL size: $($il.Length) bytes"
-
-          # First bytes should be:
-          # 02 (ldarg.0 = enabled)  then a branch-if-true or branch-if-false
-          # Opcodes: ldarg.0 = 0x02, brfalse.s = 0x2C, brfalse = 0x39, brtrue.s = 0x2D
-          $firstByte = $il[0]
-          $secondByte = $il[1]
-          Write-Host "First IL bytes: 0x$($firstByte.ToString('X2')) 0x$($secondByte.ToString('X2'))"
-
-          # ldarg.0 (the bool 'enabled') should be the first thing loaded
-          if ($firstByte -eq 0x02) {
-            Write-Host "PASS: First instruction is ldarg.0 (loads 'enabled' parameter)" -ForegroundColor Green
-          } else {
-            Write-Host "FAIL: Expected ldarg.0 (0x02) as first instruction" -ForegroundColor Red
-            exit 1
-          }
-
-          # Followed by a conditional branch (early return if !enabled)
-          if ($secondByte -eq 0x2C -or $secondByte -eq 0x39) {
-            Write-Host "PASS: Second instruction is brfalse (skips if enabled=false)" -ForegroundColor Green
-          } elseif ($secondByte -eq 0x2D -or $secondByte -eq 0x38) {
-            Write-Host "PASS: Second instruction is brtrue (gates on enabled)" -ForegroundColor Green
-          } else {
-            Write-Host "WARN: Second instruction is 0x$($secondByte.ToString('X2')) - manual review needed" -ForegroundColor Yellow
-          }
-
-          Write-Host "`nRunFontRenamer gate verification complete." -ForegroundColor Green
+          C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+            "$ErrorActionPreference='Stop';" ^
+            "Add-Type -AssemblyName System.Windows.Forms;" ^
+            "$asm=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.exe\");" ^
+            "$t=$asm.GetType('FontOrg3.Main');" ^
+            "$bf=[System.Reflection.BindingFlags]'Static,NonPublic,Public';" ^
+            "$m=$t.GetMethod('RunFontRenamer',$bf);" ^
+            "if ($null -eq $m) { Write-Host 'FAIL: RunFontRenamer not found'; exit 1 };" ^
+            "$il=$m.GetMethodBody().GetILAsByteArray();" ^
+            "Write-Host ('RunFontRenamer IL size: ' + $il.Length + ' bytes');" ^
+            "Write-Host ('First IL bytes: 0x{0:X2} 0x{1:X2}' -f $il[0],$il[1]);" ^
+            "if ($il[0] -ne 2) { Write-Host 'FAIL: expected ldarg.0 (enabled) first'; exit 1 };" ^
+            "Write-Host 'PASS: first instruction is ldarg.0 (loads enabled parameter)';" ^
+            "if ($il[1] -in 0x2C,0x39) { Write-Host 'PASS: second instruction is brfalse (returns when enabled=false)' } elseif ($il[1] -in 0x2D,0x3A) { Write-Host 'PASS: second instruction is brtrue (gates on enabled)' } else { Write-Host ('WARN: second instruction is 0x{0:X2} - manual review' -f $il[1]) };" ^
+            "Write-Host 'RunFontRenamer gate verification complete.'"
