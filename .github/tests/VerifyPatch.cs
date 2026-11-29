@@ -9,6 +9,13 @@ using System.Configuration;
 using System.Reflection;
 using System.Windows.Forms;
 
+// frmOptions_Load (original FontOrg code) calls VB's GetSetting(My.Application.Info.Title, ...),
+// which reads HKCU\Software\VB and VBA Program Settings\<Title>. Info.Title comes from the
+// ENTRY assembly, which under this harness is VerifyPatch.exe, so it must carry a title
+// (FontOrg3.exe's own title is "FontOrg3").
+[assembly: System.Reflection.AssemblyTitle("FontOrg3")]
+[assembly: System.Reflection.AssemblyProduct("FontOrg3")]
+
 class VerifyPatch
 {
     static int passed = 0, failed = 0;
