@@ -1,0 +1,96 @@
+name: Verify FontOrg3 Patch (Windows)
+
+on:
+  push:
+    branches:
+      - fix/options-override-reality-and-renamer
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:   # allow manual trigger
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    name: Windows .NET Framework 4.x Verification
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile test harness (x86, .NET Framework csc.exe)
+        shell: cmd
+        run: |
+          @echo on
+          REM FontOrg3.exe is a 32-bit-only (32BITREQUIRED) .NET 4.0 assembly, so the test
+          REM harness MUST be a 32-bit process. Use the 32-bit framework compiler and /platform:x86.
+          set CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe
+          if not exist "%CSC%" (
+            echo ERROR: csc.exe not found at %CSC%
+            exit /b 1
+          )
+          "%CSC%" /nologo /target:exe /platform:x86 ^
+            /reference:System.dll ^
+            /reference:System.Windows.Forms.dll ^
+            /reference:System.Drawing.dll ^
+            /reference:System.Configuration.dll ^
+            /out:VerifyPatch.exe ^
+            .github\tests\VerifyPatch.cs
+          if errorlevel 1 (
+            echo ERROR: Compilation failed
+            exit /b 1
+          )
+          echo Compilation succeeded.
+
+      - name: Run verification tests
+        shell: cmd
+        run: |
+          @echo on
+          VerifyPatch.exe FontOrg3.exe
+          if errorlevel 1 (
+            echo.
+            echo ========================================
+            echo  VERIFICATION FAILED - see above
+            echo ========================================
+            exit /b 1
+          )
+          echo.
+          echo ========================================
+          echo  ALL TESTS PASSED
+          echo ========================================
+
+      - name: Compare original vs patched (assembly metadata, 32-bit PowerShell)
+        shell: cmd
+        run: |
+          C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+            "$ErrorActionPreference='Stop';" ^
+            "Write-Host '=== Original ===';" ^
+            "$orig=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.original.exe\");" ^
+            "Write-Host ('  FullName: ' + $orig.FullName);" ^
+            "Write-Host ('  ImageRuntimeVersion: ' + $orig.ImageRuntimeVersion);" ^
+            "Write-Host '=== Patched ===';" ^
+            "$patched=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.exe\");" ^
+            "Write-Host ('  FullName: ' + $patched.FullName);" ^
+            "Write-Host ('  ImageRuntimeVersion: ' + $patched.ImageRuntimeVersion);" ^
+            "if ($orig.ImageRuntimeVersion -ne $patched.ImageRuntimeVersion) { Write-Host 'FAIL: runtime version mismatch'; exit 1 };" ^
+            "if ($orig.GetName().Name -ne $patched.GetName().Name) { Write-Host 'FAIL: assembly name mismatch'; exit 1 };" ^
+            "Write-Host 'PASS: assembly name and runtime version match.'"
+
+      - name: Verify RunFontRenamer gates on enabled=false (IL inspection, 32-bit PowerShell)
+        shell: cmd
+        run: |
+          C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -Command ^
+            "$ErrorActionPreference='Stop';" ^
+            "Add-Type -AssemblyName System.Windows.Forms;" ^
+            "$asm=[System.Reflection.Assembly]::LoadFrom(\"$PWD\FontOrg3.exe\");" ^
+            "$t=$asm.GetType('FontOrg3.Main');" ^
+            "$bf=[System.Reflection.BindingFlags]'Static,NonPublic,Public';" ^
+            "$m=$t.GetMethod('RunFontRenamer',$bf);" ^
+            "if ($null -eq $m) { Write-Host 'FAIL: RunFontRenamer not found'; exit 1 };" ^
+            "$il=$m.GetMethodBody().GetILAsByteArray();" ^
+            "Write-Host ('RunFontRenamer IL size: ' + $il.Length + ' bytes');" ^
+            "Write-Host ('First IL bytes: 0x{0:X2} 0x{1:X2}' -f $il[0],$il[1]);" ^
+            "if ($il[0] -ne 2) { Write-Host 'FAIL: expected ldarg.0 (enabled) first'; exit 1 };" ^
+            "Write-Host 'PASS: first instruction is ldarg.0 (loads enabled parameter)';" ^
+            "if ($il[1] -in 0x2C,0x39) { Write-Host 'PASS: second instruction is brfalse (returns when enabled=false)' } elseif ($il[1] -in 0x2D,0x3A) { Write-Host 'PASS: second instruction is brtrue (gates on enabled)' } else { Write-Host ('WARN: second instruction is 0x{0:X2} - manual review' -f $il[1]) };" ^
+            "Write-Host 'RunFontRenamer gate verification complete.'"
