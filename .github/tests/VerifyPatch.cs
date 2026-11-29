@@ -19,13 +19,13 @@ class VerifyPatch
         if (condition)
         {
             passed++;
-            Console.WriteLine($"  [PASS] {testName}");
+            Console.WriteLine(string.Format("  [PASS] {0}", testName));
         }
         else
         {
             failed++;
             failures.Add(testName);
-            Console.WriteLine($"  [FAIL] {testName}");
+            Console.WriteLine(string.Format("  [FAIL] {0}", testName));
         }
     }
 
@@ -43,7 +43,7 @@ class VerifyPatch
     {
         var mi = obj.GetType().GetMethod(name, flags);
         if (mi != null) mi.Invoke(obj, args);
-        else Console.WriteLine($"  [WARN] Method '{name}' not found");
+        else Console.WriteLine(string.Format("  [WARN] Method '{0}' not found", name));
     }
 
     [STAThread]
@@ -52,9 +52,9 @@ class VerifyPatch
         try
         {
             string exePath = args.Length > 0 ? args[0] : "FontOrg3.exe";
-            Console.WriteLine($"Loading assembly: {exePath}");
+            Console.WriteLine(string.Format("Loading assembly: {0}", exePath));
             var asm = Assembly.LoadFrom(exePath);
-            Console.WriteLine($"Assembly loaded: {asm.FullName}");
+            Console.WriteLine(string.Format("Assembly loaded: {0}", asm.FullName));
 
             var bf = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
             var bfStatic = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
@@ -174,7 +174,7 @@ class VerifyPatch
                     // Check the label text
                     string orText = cbOverrideReality.Text;
                     Assert(orText.ToLower().Contains("ignore metadata"),
-                        $"cbOverrideReality label contains 'ignore metadata' (actual: '{orText}')");
+                        string.Format("cbOverrideReality label contains 'ignore metadata' (actual: '{0}')", orText));
 
                     // Check tooltip
                     var tooltipField = formType.GetField("_ToolTip1", bf);
@@ -182,7 +182,7 @@ class VerifyPatch
                     {
                         var tooltip = (ToolTip)tooltipField.GetValue(form);
                         string tip = tooltip.GetToolTip(cbOverrideReality);
-                        Assert(!string.IsNullOrEmpty(tip), $"cbOverrideReality has a tooltip: '{tip}'");
+                        Assert(!string.IsNullOrEmpty(tip), string.Format("cbOverrideReality has a tooltip: '{0}'", tip));
                     }
 
                     // Check data binding for optOverrideReality
@@ -255,7 +255,7 @@ class VerifyPatch
                 if (rfr != null)
                 {
                     var parms = rfr.GetParameters();
-                    Assert(parms.Length >= 2, $"RunFontRenamer has >= 2 params (actual: {parms.Length})");
+                    Assert(parms.Length >= 2, string.Format("RunFontRenamer has >= 2 params (actual: {0})", parms.Length));
                     if (parms.Length >= 2)
                     {
                         Assert(parms[0].ParameterType == typeof(bool),
@@ -303,20 +303,20 @@ class VerifyPatch
             }
 
             // ============================================================
-            Console.WriteLine($"\n{'=',' '} Results: {passed} passed, {failed} failed {'=',' '}");
+            Console.WriteLine(string.Format("\n=== Results: {0} passed, {1} failed ===", passed, failed));
             // ============================================================
             if (failed > 0)
             {
                 Console.WriteLine("\nFailed tests:");
                 foreach (var f in failures)
-                    Console.WriteLine($"  - {f}");
+                    Console.WriteLine(string.Format("  - {0}", f));
             }
 
             return failed > 0 ? 1 : 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"FATAL: {ex}");
+            Console.Error.WriteLine(string.Format("FATAL: {0}", ex));
             return 2;
         }
     }
