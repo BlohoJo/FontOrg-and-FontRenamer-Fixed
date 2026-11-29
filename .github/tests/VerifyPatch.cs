@@ -129,6 +129,18 @@ class VerifyPatch
                 var form = (Form)Activator.CreateInstance(formType);
                 Console.WriteLine("  frmOptions instantiated successfully.");
 
+                // Fire the Load event exactly as WinForms does when the dialog is shown.
+                // frmOptions_Load is where FontOrg initialises every dependent control
+                // (log path, sound path, duplicates combo, and now the patched ones),
+                // so the state a user sees is the post-Load state.
+                var onLoad = typeof(Form).GetMethod("OnLoad", bf, null, new Type[] { typeof(EventArgs) }, null);
+                Assert(onLoad != null, "Form.OnLoad located via reflection");
+                if (onLoad != null)
+                {
+                    onLoad.Invoke(form, new object[] { EventArgs.Empty });
+                    Console.WriteLine("  frmOptions Load event fired.");
+                }
+
                 // --- Retrieve controls ---
                 var cbUseAssumptions = (CheckBox)GetField(form, "_cbUseAssumptions", bf);
                 var cbOverrideReality = (CheckBox)GetField(form, "_cbOverrideReality", bf);
